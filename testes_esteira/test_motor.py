@@ -5,24 +5,20 @@ Suba antes `uv run nimbus-sistemas` e `uv run nimbus-diretorio`.
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator
 
 import pytest
 from apoio import (
+    ModeloFalso,
     admin,
     diretorio_no_ar,
     duplicados,
     escritas,
     escritas_sobrepostas_entre_sistemas,
     estado,
+    extracao,
     servicos_no_ar,
     verificar,
 )
-from google.adk.models.base_llm import BaseLlm
-from google.adk.models.llm_request import LlmRequest
-from google.adk.models.llm_response import LlmResponse
-from google.genai import types
-from pydantic import Field
 
 from esteira import config, trilha
 from esteira.motor import Motor, PendenciaInexistente
@@ -37,28 +33,6 @@ pytestmark = pytest.mark.skipif(
 
 MARCOS = "marcos.vieira@nimbus.dev"
 PRISCILA = "priscila.alencar@nimbus.dev"
-
-
-class ModeloFalso(BaseLlm):
-    """Devolve as respostas na ordem, uma por chamada, e guarda o que recebeu."""
-
-    model: str = "modelo-falso"
-    respostas: list[str] = Field(default_factory=list)
-    entradas: list[str] = Field(default_factory=list)
-
-    async def generate_content_async(
-        self, llm_request: LlmRequest, stream: bool = False
-    ) -> AsyncGenerator[LlmResponse, None]:
-        ultima = llm_request.contents[-1] if llm_request.contents else None
-        self.entradas.append("".join(p.text or "" for p in (ultima.parts if ultima else []) or []))
-        if not self.respostas:
-            raise AssertionError("o modelo falso foi chamado mais vezes do que o roteiro prevê")
-        texto = self.respostas.pop(0)
-        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=texto)]))
-
-
-def extracao(**campos) -> str:
-    return json.dumps({c: campos.get(c) for c in ("tipo", "pessoa", "time", "cargo", "nivel")}, ensure_ascii=False)
 
 
 @pytest.fixture(autouse=True)

@@ -91,11 +91,13 @@ async def conferir(ctx: Context, node_input: Any) -> Event:
     # Registrado depois das consultas, para uma retentativa não repetir o registro.
     trilha.registrar(pedido_id, "extracao", extraido)
 
+    pedido = resultado.pedido_estruturado()
     if not resultado.completo:
+        # O que já foi resolvido fica visível na consulta, com null no que falta.
+        ctx.state["pedido"] = pedido if any(v is not None for v in pedido.values()) else None
         ctx.state["pergunta"] = resultado.pergunta
         return Event(output={"faltas": resultado.faltas}, route="faltando")
 
-    pedido = resultado.pedido_estruturado()
     ctx.state["pedido"] = pedido
     ctx.state["email"] = resultado.email
     ctx.state["gestor"] = resultado.time["gestor"] if resultado.time else None

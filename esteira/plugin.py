@@ -15,7 +15,7 @@ Cada etapa da trilha tem um único lugar que a registra:
 | decisao_gestor      | este plugin: resposta a uma pergunta de aprovação   |
 | no_concluido        | este plugin: evento com saída de um nó          |
 | erro_modelo         | este plugin: tentativa do nó extrair que falhou |
-| erro_execucao       | este plugin: exceção que encerrou a execução    |
+| erro_execucao       | motor._rodar: exceção que encerrou a execução   |
 
 Os nós registram o que eles mesmos calculam; o plugin registra a conversa com
 as pessoas e o andamento do grafo. Por isso `no_concluido` não repete a saída
@@ -109,8 +109,3 @@ class PluginTrilha(BasePlugin):
             else:
                 trilha.registrar(pedido_id, "resposta_rh", {"pendencia_id": resposta.id, "resposta": conteudo})
         return None
-
-    async def on_run_error_callback(self, *, invocation_context: Any, error: Exception) -> None:
-        trilha.registrar(
-            invocation_context.session.id, "erro_execucao", {"erro": type(error).__name__, "mensagem": str(error)}
-        )
