@@ -6,27 +6,17 @@ que a política de retentativa do workflow terá na Etapa 2.
 
 import asyncio
 import json
-import subprocess
-import sys
 import uuid
 
-import httpx
 import pytest
+from apoio import admin, duplicados, escritas, registro, servicos_no_ar, verificar
 
 from esteira import config, trilha
 from esteira.politica import calcular_acessos
 from esteira.sistemas import CONCEDER, REVOGAR, FalhaTransitoria
 
-
-def _servicos_no_ar() -> bool:
-    try:
-        return httpx.get(f"{config.SISTEMAS_URL}/admin/falhas", timeout=2).status_code == 200
-    except httpx.HTTPError:
-        return False
-
-
 pytestmark = pytest.mark.skipif(
-    not _servicos_no_ar(),
+    not servicos_no_ar(),
     reason=f"sistemas da Nimbus fora do ar em {config.SISTEMAS_URL}; suba com `uv run nimbus-sistemas`",
 )
 
@@ -34,34 +24,11 @@ MARCOS = "marcos.vieira@nimbus.dev"
 PRISCILA = "priscila.alencar@nimbus.dev"
 
 
-def admin(metodo: str, rota: str, **kwargs):
-    resposta = httpx.request(metodo, f"{config.SISTEMAS_URL}{rota}", timeout=30, **kwargs)
-    resposta.raise_for_status()
-    return resposta.json()
-
-
 @pytest.fixture(autouse=True)
 def sistemas_limpos():
     admin("POST", "/admin/reset")
     yield
     admin("POST", "/admin/reset")
-
-
-def registro() -> list[dict]:
-    return admin("GET", "/admin/registro")
-
-
-def escritas() -> list[dict]:
-    return [c for c in registro() if not c["operacao"].startswith("listar")]
-
-
-def duplicados() -> list[dict]:
-    return [c for c in registro() if c["efeito"] == "duplicado"]
-
-
-def verificar(*argumentos: str) -> int:
-    comando = [sys.executable, "-m", "nimbus.verificar", *argumentos, "--url", config.SISTEMAS_URL]
-    return subprocess.run(comando, capture_output=True, text=True).returncode
 
 
 async def insistir(funcao, *argumentos, tentativas: int = 20):
