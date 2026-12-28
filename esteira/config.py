@@ -13,8 +13,10 @@ RAIZ = Path(__file__).resolve().parent.parent
 
 load_dotenv(RAIZ / ".env")
 
-SISTEMAS_URL = os.environ.get("NIMBUS_SISTEMAS_URL") or "http://localhost:8100"
-DIRETORIO_URL = os.environ.get("NIMBUS_DIRETORIO_URL") or "http://localhost:8765/mcp"
+# 127.0.0.1 e não localhost: no Windows, localhost tenta IPv6 antes e cada
+# conexão perde cerca de 2 s até cair no IPv4 em que os serviços escutam.
+SISTEMAS_URL = os.environ.get("NIMBUS_SISTEMAS_URL") or "http://127.0.0.1:8100"
+DIRETORIO_URL = os.environ.get("NIMBUS_DIRETORIO_URL") or "http://127.0.0.1:8765/mcp"
 MODELO = os.environ.get("GEMINI_MODEL") or ""
 
 CAMINHO_POLITICA = RAIZ / "dados" / "politica.json"

@@ -32,9 +32,11 @@ _CRIAR_INDICE = "CREATE INDEX IF NOT EXISTS trilha_pedido ON trilha (pedido_id, 
 
 def _conectar() -> sqlite3.Connection:
     caminho = Path(config.CAMINHO_TRILHA)
+    if caminho not in _inicializados:
+        # Num clone limpo a pasta var/ ainda não existe; o sqlite não a cria.
+        caminho.parent.mkdir(parents=True, exist_ok=True)
     conexao = sqlite3.connect(caminho, timeout=30)
     if caminho not in _inicializados:
-        caminho.parent.mkdir(parents=True, exist_ok=True)
         conexao.execute("PRAGMA journal_mode=WAL")
         conexao.execute(_CRIAR_TABELA)
         conexao.execute(_CRIAR_INDICE)

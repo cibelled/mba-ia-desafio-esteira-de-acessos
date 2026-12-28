@@ -1,7 +1,7 @@
 import asyncio
 from datetime import datetime
 
-from esteira import trilha
+from esteira import config, trilha
 
 
 def test_lista_em_ordem_de_insercao_e_so_do_pedido():
@@ -31,6 +31,16 @@ def test_aguenta_tarefas_assincronas_simultaneas():
 
     registros = trilha.listar("p")
     assert sorted(r["detalhe"]["i"] for r in registros) == list(range(100))
+
+
+def test_cria_a_pasta_que_nao_existe(tmp_path, monkeypatch):
+    caminho = tmp_path / "var" / "aninhada" / "esteira.db"
+    monkeypatch.setattr(config, "CAMINHO_TRILHA", caminho)
+
+    trilha.registrar("p", "pedido", {})
+
+    assert caminho.exists()
+    assert len(trilha.listar("p")) == 1
 
 
 def test_sobrevive_a_reinicio(trilha_temporaria):
