@@ -9,7 +9,6 @@ A filosofia cabe em uma frase: **o modelo lê o pedido, a política decide o ace
 - [Arquitetura](#arquitetura)
 - [Garantias](#garantias)
 - [Como rodar](#como-rodar)
-- [Limitações do ADK encontradas e como contornei](#limitações-do-adk-encontradas-e-como-contornei)
 
 ---
 
@@ -100,6 +99,21 @@ preparar_revogacao ─┬─▶ revogar_email  ─┐
 
 Validado com `gemini-3.6-flash`: nos 11 pedidos de fumaça (os do fluxo do avaliador e quatro variações), a latência média foi de 3,9 s por chamada e a máxima de 10,9 s, sem trocar cargo por nível nem inventar time. Como o modelo só copia trechos e todo o resto é código, um modelo menor também serve; o que muda é o risco de ele devolver resposta vazia ou JSON inválido, e para isso há retentativa.
 
+### Limitações do ADK encontradas e como contornei
+
+| Limitação (ADK 2.17.1) | Como contornei |
+|---|---|
+| Quando o modelo devolve texto vazio, o nó do agente termina com saída `None` e **não** é repetido. | [`exigir_resposta`](esteira/agente.py#L55), um `after_model_callback`, lança exceção em resposta vazia, e o `retry_config` do agente repete. |
+| Campos `null` do `output_schema` somem do dicionário que chega ao próximo nó. | `conferir` só usa `.get()` sobre a saída do agente ([`conferir`](esteira/fluxo.py#L85)). |
+| Um nó sem anotação de tipo recebe a mensagem do usuário como `types.Content`. | [`preparar`](esteira/fluxo.py#L75) declara `node_input: str`. |
+| Não há API pública para "pendência aberta", e a retomada fora do `adk web` exige o `invocation_id` da pausa. | O motor deriva as pendências das chamadas `adk_request_input` sem `FunctionResponse` na sessão e retoma com uma `FunctionResponse` de mesmo `id` e o `invocation_id` do evento da pausa ([`_pendencias_abertas`](esteira/motor.py#L52), [`responder`](esteira/motor.py#L166)). |
+| Responder de novo a uma pendência já respondida não dá erro: o ADK ignora em silêncio. | O motor confere se a pendência está aberta e responde 409. |
+| `RetryConfig` sem `exceptions` repete qualquer exceção, inclusive erros permanentes; a lista compara **nomes** de classe. | `exceptions=[FalhaTransitoria]` nos nós de sistema e em `conferir` ([`RETRY_SISTEMAS`](esteira/fluxo.py#L43)). |
+| Esgotadas as tentativas, `run_async` lança a exceção original, sem evento de erro final. | O motor registra `erro_execucao` na trilha ([linha 148](esteira/motor.py#L148)) e a API devolve o pedido como `falhou` ([`api.py`](esteira/api.py#L69)). |
+| Quando um ramo paralelo falha, o ADK cancela os irmãos, mas uma requisição HTTP já enviada termina no servidor. | Sem efeito na idempotência: a próxima tentativa consulta antes de escrever. Nos testes, espera-se o registro estabilizar antes do próximo cenário. |
+| Um nó que pausa com `RequestInput` pausa só o próprio ramo; os irmãos seguem até o fim. | Foi usado a favor: `pedir_aprovacao` roda junto dos `conceder_*`. Para a junção fechar nos dois casos, os `sensivel_*` sempre rodam, com lista vazia quando não há aprovação. |
+| O contador de tentativas não persiste entre retomadas (aviso do próprio ADK). | Sem efeito aqui: os nós que repetem rodam inteiros dentro de uma mesma execução, e a retomada só acontece em espera humana. |
+
 ---
 
 ## Garantias
@@ -120,7 +134,7 @@ Validado com `gemini-3.6-flash`: nos 11 pedidos de fumaça (os do fluxo do avali
 
 ### Garantia 3: cada acesso acontece uma vez só
 
-Tudo em [`esteira/sistemas.py`](esteira/sistemas.py). Cada função faz **uma passada** e lança `FalhaTransitoria` (5xx, timeout, erro de conexão) ou `FalhaPermanente` (4xx inesperado, [linha 113](esteira/sistemas.py#L113)); quem repete é o `RetryConfig` do nó, só para `FalhaTransitoria`, com até 30 tentativas ([`RETRY_SISTEMAS`](esteira/fluxo.py#L43)). Por isso chamar de novo depois de uma falha precisa ser seguro, e é:
+Tudo em [`esteira/sistemas.py`](esteira/sistemas.py). Cada função faz **uma passada** e lança `FalhaTransitoria` (5xx, timeout, erro de conexão) ou `FalhaPermanente` (4xx inesperado, [linha 117](esteira/sistemas.py#L117)); quem repete é o `RetryConfig` do nó, só para `FalhaTransitoria`, com até 30 tentativas ([`RETRY_SISTEMAS`](esteira/fluxo.py#L43)). Por isso chamar de novo depois de uma falha precisa ser seguro, e é:
 
 - **Consulta antes de cada escrita:** conceder não escreve o que já existe e revogar não escreve o que já não existe ([`_conceder_por_recurso`](esteira/sistemas.py#L141), [`_revogar_por_recurso`](esteira/sistemas.py#L163)).
 - **Uma escrita por vez em cada sistema** ([`_trava`](esteira/sistemas.py#L67)).
@@ -223,20 +237,3 @@ uv run python testes_esteira/fluxo_avaliador.py    # passos 1 a 11 do enunciado 
 ```
 
 O `fluxo_avaliador.py` exige a porta 8000 livre, chama o `nimbus-verificar` de verdade e sai com código diferente de 0 se alguma verificação falhar.
-
----
-
-## Limitações do ADK encontradas e como contornei
-
-| Limitação (ADK 2.17.1) | Como contornei |
-|---|---|
-| Quando o modelo devolve texto vazio, o nó do agente termina com saída `None` e **não** é repetido. | [`exigir_resposta`](esteira/agente.py#L55), um `after_model_callback`, lança exceção em resposta vazia, e o `retry_config` do agente repete. |
-| Campos `null` do `output_schema` somem do dicionário que chega ao próximo nó. | `conferir` só usa `.get()` sobre a saída do agente ([`conferir`](esteira/fluxo.py#L85)). |
-| Um nó sem anotação de tipo recebe a mensagem do usuário como `types.Content`. | [`preparar`](esteira/fluxo.py#L75) declara `node_input: str`. |
-| Não há API pública para "pendência aberta", e a retomada fora do `adk web` exige o `invocation_id` da pausa. | O motor deriva as pendências das chamadas `adk_request_input` sem `FunctionResponse` na sessão e retoma com uma `FunctionResponse` de mesmo `id` e o `invocation_id` do evento da pausa ([`_pendencias_abertas`](esteira/motor.py#L52), [`responder`](esteira/motor.py#L166)). |
-| Responder de novo a uma pendência já respondida não dá erro: o ADK ignora em silêncio. | O motor confere se a pendência está aberta e responde 409. |
-| `RetryConfig` sem `exceptions` repete qualquer exceção, inclusive erros permanentes; a lista compara **nomes** de classe. | `exceptions=[FalhaTransitoria]` nos nós de sistema e em `conferir` ([`RETRY_SISTEMAS`](esteira/fluxo.py#L43)). |
-| Esgotadas as tentativas, `run_async` lança a exceção original, sem evento de erro final. | O motor registra `erro_execucao` na trilha ([linha 148](esteira/motor.py#L148)) e a API devolve o pedido como `falhou` ([`api.py`](esteira/api.py#L69)). |
-| Quando um ramo paralelo falha, o ADK cancela os irmãos, mas uma requisição HTTP já enviada termina no servidor. | Sem efeito na idempotência: a próxima tentativa consulta antes de escrever. Nos testes, espera-se o registro estabilizar antes do próximo cenário. |
-| Um nó que pausa com `RequestInput` pausa só o próprio ramo; os irmãos seguem até o fim. | Foi usado a favor: `pedir_aprovacao` roda junto dos `conceder_*`. Para a junção fechar nos dois casos, os `sensivel_*` sempre rodam, com lista vazia quando não há aprovação. |
-| O contador de tentativas não persiste entre retomadas (aviso do próprio ADK). | Sem efeito aqui: os nós que repetem rodam inteiros dentro de uma mesma execução, e a retomada só acontece em espera humana. |
